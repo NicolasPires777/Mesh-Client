@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280,height=720,initial-scale=1">
+<title>P2P CDN · TV</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/tv.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- ===== Início ===== -->
+  <section id="home" class="screen">
+    <header class="topbar">
+      <div class="brand"><span class="logo"></span>P2P&nbsp;CDN <small>TV</small></div>
+      <div class="status"><span class="dot" id="h-dot"></span><span id="h-status">Conectando…</span><span class="sep">·</span><span id="h-peers">0 peers na rede</span></div>
+      <div class="chip" data-focus id="btn-diag">Diagnóstico</div>
+    </header>
+
+    <div class="hero" id="hero">
+      <div class="hero-art" id="hero-art"><span id="hero-initials"></span></div>
+      <div class="hero-info">
+        <div class="eyebrow">Biblioteca</div>
+        <h1 id="hero-title">Carregando conteúdos…</h1>
+        <p class="hero-meta" id="hero-meta"></p>
+        <div class="badges" id="hero-badges"></div>
+        <p class="hint" id="hero-hint"></p>
+      </div>
+    </div>
+
+    <div class="rail-wrap">
+      <div class="rail" id="rail"></div>
+    </div>
+
+    <div class="keyhints"><span><b>◀ ▶ ▲ ▼</b> navegar</span><span><b>OK</b> assistir</span><span><b>AZUL</b> diagnóstico</span></div>
+  </section>
+
+  <!-- ===== Player ===== -->
+  <section id="player" class="screen hidden">
+    <video id="video" playsinline preload="auto"></video>
+
+    <div class="loading" id="p-loading">
+      <div class="spinner"></div>
+      <div class="loading-text" id="p-loading-text">Carregando…</div>
+      <div class="loading-sub" id="p-loading-sub"></div>
+    </div>
+
+    <div class="topinfo" id="p-top">
+      <div class="p-title" id="p-title"></div>
+      <div class="source-chip" id="p-chip"><span class="dot"></span><span id="p-chip-text">—</span></div>
+    </div>
+
+    <div class="osd" id="osd">
+      <div class="timeline" data-focus id="p-timeline" data-nav-down="#p-play">
+        <canvas id="p-pieces" width="1120" height="10"></canvas>
+        <div class="track">
+          <div class="buffered" id="p-buffered"></div>
+          <div class="played" id="p-played"></div>
+          <div class="knob" id="p-knob"></div>
+        </div>
+        <div class="seek-hint" id="p-seekhint">◀ ▶ avança / volta</div>
+      </div>
+      <div class="times"><span id="p-cur">0:00</span><span class="legend">
+        <i class="lg p2p"></i>P2P <i class="lg http"></i>HTTP <i class="lg cache"></i>cache <i class="lg infl"></i>baixando
+      </span><span id="p-dur">0:00</span></div>
+      <div class="controls">
+        <div class="btn" data-focus id="p-rw" data-nav-up="#p-timeline"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6H4c0 4.4 3.6 8 8 8s8-3.6 8-8-3.6-8-8-8z"/></svg><span>10s</span></div>
+        <div class="btn primary" data-focus id="p-play" data-nav-up="#p-timeline"><svg viewBox="0 0 24 24" id="p-play-icon"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></div>
+        <div class="btn" data-focus id="p-ff" data-nav-up="#p-timeline"><span>10s</span><svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7c-3.3 0-6 2.7-6 6s2.7 6 6 6 6-2.7 6-6h2c0 4.4-3.6 8-8 8s-8-3.6-8-8 3.6-8 8-8z"/></svg></div>
+        <div class="btn wide" data-focus id="p-stats" data-nav-up="#p-timeline"><svg viewBox="0 0 24 24"><path d="M4 20h3V10H4zm6.5 0h3V4h-3zM17 20h3v-7h-3z"/></svg><span>Estatísticas</span></div>
+      </div>
+    </div>
+
+    <aside class="statspanel hidden" id="p-statspanel">
+      <h3>Entrega deste vídeo</h3>
+      <div class="split"><div class="split-p2p" id="s-split-p2p"></div><div class="split-http" id="s-split-http"></div></div>
+      <dl id="s-list"></dl>
+      <p class="sp-hint">Tecla azul ou VOLTAR fecha</p>
+    </aside>
+
+    <div class="toast hidden" id="p-toast"></div>
+  </section>
+
+  <!-- ===== Diagnóstico ===== -->
+  <section id="diag" class="screen hidden">
+    <header class="topbar">
+      <div class="brand"><span class="logo"></span>Diagnóstico</div>
+      <div class="status" id="d-status"></div>
+    </header>
+    <div class="diag-grid">
+      <div class="panel"><h3>Este aparelho</h3><dl id="d-info"></dl></div>
+      <div class="panel"><h3>Peers conectados</h3><div id="d-peers" class="peerlist"></div></div>
+      <div class="panel wide"><h3>Atividade</h3><div id="d-log" class="logbox"></div></div>
+    </div>
+    <div class="diag-actions">
+      <div class="chip big" data-focus id="d-back">Voltar</div>
+      <div class="chip big danger" data-focus id="d-clear">Limpar cache</div>
+    </div>
+  </section>
+
+</div>
+
+<script src="js/vendor/mp4box.all.min.js"></script>
+<script src="js/env.js"></script>
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/store.js"></script>
+<script src="js/signaling.js"></script>
+<script src="js/peers.js"></script>
+<script src="js/scheduler.js"></script>
+<script src="js/player.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Desenvolvimento local. Em produção use deploy/docker-compose.yml.
+services:
+  mesh-client:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    environment:
+      COORDINATOR_URL: ws://localhost:8080/ws
