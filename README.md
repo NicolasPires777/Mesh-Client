@@ -38,8 +38,10 @@ Teclas de voltar aceitas: 8, 27, 461, 10009, 166 (ajuste em `js/nav.js` se o mid
 - **Capacidades da TV:** o que o navegador/middleware tem e não tem. O teste rápido roda sozinho na abertura
   (MSE e codecs, WebCodecs, WebAssembly/SIMD, WebGL, Web Audio, WebRTC...). "Testar reprodução" roda o completo:
   toca um vídeo minúsculo com a programação no ar (arquivo e MSE), decodifica por WebCodecs, decodifica AAC,
-  mede o envio de quadros YUV ao WebGL (360p e 720p), mede a CPU e lista os candidatos ICE. No fim aparece o
-  "caminho recomendado" de reprodução para aquela TV.
+  toca de novo via MSE com o vídeo visível (320×180), toca o menor e o maior vídeo da biblioteca direto pela URL
+  da origem (resolução real, quadros/s decodificados e perdidos), registra um Service Worker de teste, grava 2 MB
+  no IndexedDB, mede o envio de quadros YUV ao WebGL (360p e 720p), mede a CPU e lista os candidatos ICE.
+  No fim aparece o "caminho recomendado" de reprodução para aquela TV.
 - **Log:** todas as linhas (com erros de JavaScript e console.error/warn capturados), com filtro de avisos/erros.
 
 Log e capacidades também vão para o painel do Coordinator, onde dá para ler de longe e pedir o teste completo.
@@ -50,6 +52,8 @@ Log e capacidades também vão para o painel do Coordinator, onde dá para ler d
   HTTP se urgente, se ninguém tem, se o peer estourou o prazo ou após um travamento).
 - `js/player.js`: mp4box.js reempacota o MP4 para MSE seguindo o índice de amostras de cada faixa
   (funciona com moov no início/fim, fragmentado, e áudio/vídeo em blocos separados). Recupera sozinho travamentos internos.
+  Se o MSE recebe dados mas não exibe nenhum quadro em 8s (visto numa LG webOS com a programação no ar), cai para o
+  modo arquivo: baixa por P2P/HTTP e toca do Blob ao terminar.
 - `js/peers.js`: malha WebRTC (DataChannel), bitfield/have, upload das peças do cache. Falhas de conexão aparecem
   no Diagnóstico com os tipos de candidato ICE de cada lado.
 - `js/store.js`: cache em IndexedDB (LRU, 1 GB) + memória.

@@ -52,7 +52,8 @@
       item('SharedArrayBuffer', has(window.SharedArrayBuffer) ? 'sim' : 'não', null),
       item('crossOriginIsolated', window.crossOriginIsolated ? 'sim' : 'não', null, 'necessário para WASM com threads'),
       item('OffscreenCanvas', has(window.OffscreenCanvas) ? 'sim' : 'não', null),
-      item('WebSocket', has(window.WebSocket) ? 'sim' : 'não', has(window.WebSocket))
+      item('WebSocket', has(window.WebSocket) ? 'sim' : 'não', has(window.WebSocket)),
+      item('Service Worker', navigator.serviceWorker ? 'sim' : 'não', navigator.serviceWorker ? true : null, 'permite P2P com o player nativo, sem MSE')
     ] };
   }
 
@@ -190,11 +191,12 @@
   }
 
   /* Toca um MP4 minúsculo num <video> escondido: diz se o decoder está livre com a programação no ar. */
-  function playTest(useMse, codec) {
+  var VISIBLE_CSS = 'position:fixed;right:24px;bottom:24px;width:320px;height:180px;z-index:9999;background:#000;border:2px solid #2fd08f';
+  function playTest(useMse, codec, visible) {
     return new Promise(function (resolve) {
       var v = document.createElement('video'), url = null, done = false, t0 = U.now();
       v.muted = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
-      v.style.cssText = 'position:absolute;left:0;top:0;width:16px;height:10px;opacity:0.01;pointer-events:none';
+      v.style.cssText = visible ? VISIBLE_CSS : 'position:absolute;left:0;top:0;width:16px;height:10px;opacity:0.01;pointer-events:none';
       document.body.appendChild(v);
       var finish = function (ok, msg) {
         if (done) return; done = true;
@@ -230,6 +232,82 @@
         if (p && p.catch) p.catch(function (e) { if (!done && e.name !== 'AbortError') finish(false, 'play() recusado: ' + e.name); });
       } catch (e) { finish(false, e.message); }
     });
+  }
+
+  /* Vídeo de verdade da biblioteca, pela URL da origem, no player nativo (sem MSE):
+     diz se o decoder aguenta a resolução real com a programação no ar e se decodifica a tempo. */
+  function realUrlTest(content) {
+    return new Promise(function (resolve) {
+      var label = 'Vídeo real por URL (' + trunc(content.name, 28) + ')';
+      var v = document.createElement('video'), done = false, t0 = U.now(), q0 = null;
+      v.muted = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto';
+      v.style.cssText = VISIBLE_CSS;
+      document.body.appendChild(v);
+      var quality = function () {
+        if (v.getVideoPlaybackQuality) { var q = v.getVideoPlaybackQuality(); return { total: q.totalVideoFrames, dropped: q.droppedVideoFrames }; }
+        if (has(v.webkitDecodedFrameCount)) return { total: v.webkitDecodedFrameCount, dropped: v.webkitDroppedFrameCount || 0 };
+        return null;
+      };
+      var finish = function (ok, msg) {
+        if (done) return; done = true;
+        try { v.pause(); } catch (e) { /* ignore */ }
+        v.removeAttribute('src'); try { v.load(); } catch (e) { /* ignore */ }
+        if (v.parentNode) v.parentNode.removeChild(v);
+        resolve(item(label, msg, ok, 'player nativo com Range, sem MSE e sem P2P'));
+      };
+      v.addEventListener('error', function () { finish(false, 'erro do player (código ' + (v.error ? v.error.code : '?') + ')'); });
+      v.addEventListener('playing', function () { if (!q0) { q0 = { t: U.now(), ct: v.currentTime, q: quality() }; } });
+      setTimeout(function () {
+        if (!q0 || v.currentTime - q0.ct < 1) {
+          return finish(false, 'não tocou (readyState ' + v.readyState + ', networkState ' + v.networkState + ', ' + v.currentTime.toFixed(1) + 's)');
+        }
+        var secs = (U.now() - q0.t) / 1000, q1 = quality(), adv = v.currentTime - q0.ct, msg = v.videoWidth + '×' + v.videoHeight + ' · avançou ' + adv.toFixed(1) + 's em ' + secs.toFixed(1) + 's';
+        if (q1 && q0.q) msg += ' · ' + Math.round((q1.total - q0.q.total) / secs) + ' quadros/s decodificados, ' + (q1.dropped - q0.q.dropped) + ' perdidos';
+        finish(adv / secs > 0.85, msg);
+      }, 9000);
+      v.src = cfg.originBase + content.url + (content.url.indexOf('?') >= 0 ? '&' : '?') + 'peer=' + encodeURIComponent((P2P.app && P2P.app.peerId) || 'probe');
+      var p = v.play();
+      if (p && p.catch) p.catch(function (e) { if (!done && e.name !== 'AbortError') finish(false, 'play() recusado: ' + e.name); });
+    });
+  }
+  function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+  /* Grava e lê 2 MB num IndexedDB de teste (a LG informa quota 0 B). */
+  function idbTest() {
+    if (!window.indexedDB) return Promise.resolve(item('Gravar no IndexedDB', 'sem IndexedDB', false));
+    var name = 'p2p-probe-' + Date.now();
+    var cleanup = function () { try { indexedDB.deleteDatabase(name); } catch (e) { /* ignore */ } };
+    return timeout(new Promise(function (resolve) {
+      var req = indexedDB.open(name, 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('s'); };
+      req.onerror = function () { resolve(item('Gravar no IndexedDB', 'não abriu: ' + (req.error && req.error.name), false)); };
+      req.onsuccess = function () {
+        var db = req.result, data = new Uint8Array(2 * 1024 * 1024);
+        for (var i = 0; i < data.length; i += 4096) data[i] = i & 255;
+        try {
+          var tx = db.transaction('s', 'readwrite');
+          tx.objectStore('s').put(data.buffer, 'k');
+          tx.oncomplete = function () {
+            var g = db.transaction('s').objectStore('s').get('k');
+            g.onsuccess = function () {
+              var ok = g.result && g.result.byteLength === data.length;
+              db.close(); cleanup();
+              resolve(item('Gravar no IndexedDB', ok ? 'ok (2 MB gravados e lidos)' : 'leitura diferente do gravado', !!ok, 'sem isso o cache fica só em memória'));
+            };
+            g.onerror = function () { db.close(); cleanup(); resolve(item('Gravar no IndexedDB', 'erro na leitura', false)); };
+          };
+          tx.onerror = tx.onabort = function () { var n = tx.error && tx.error.name; db.close(); cleanup(); resolve(item('Gravar no IndexedDB', 'gravação recusada: ' + n, false, 'sem isso o cache fica só em memória')); };
+        } catch (e) { db.close(); cleanup(); resolve(item('Gravar no IndexedDB', 'erro: ' + e.message, false)); }
+      };
+    }), 6000, 'tempo esgotado').catch(function (e) { cleanup(); return item('Gravar no IndexedDB', e.message, false); });
+  }
+
+  /* Registra (e remove) um Service Worker de teste. */
+  function swTest() {
+    if (!navigator.serviceWorker) return Promise.resolve(item('Registrar Service Worker', 'não existe', null));
+    return timeout(navigator.serviceWorker.register('sw-probe.js', { scope: './sw-probe-scope/' }).then(function (reg) {
+      return reg.unregister().then(function () { return item('Registrar Service Worker', 'ok', true, 'caminho para P2P sem MSE: o player nativo pede bytes e o SW entrega as peças'); });
+    }), 6000, 'tempo esgotado').catch(function (e) { return item('Registrar Service Worker', 'falhou: ' + (e && e.message ? e.message : e), false); });
   }
 
   async function webcodecsDecode(tiny) {
@@ -366,8 +444,12 @@
       var free = (pf && pf.ok) || (pm && pm.ok);
       items.push(item('Decoder de vídeo livre com a programação no ar', free ? 'sim' : 'não', !!free));
       var wcs = get('play', 'Decodificar por WebCodecs'), ws = get('wasm', 'SIMD'), wb = get('wasm', 'WebAssembly'), gl = get('perf', 'WebGL: enviar quadro YUV 360p');
-      var path;
-      if (pm && pm.ok) path = 'player atual (MSE): já deve funcionar';
+      var path, real = rep.sections.filter(function (x) { return x.id === 'play'; })[0];
+      var realOk = real && real.items.some(function (it) { return it.k.indexOf('Vídeo real por URL') === 0 && it.ok; });
+      var sw = get('play', 'Registrar Service Worker'), pmv = get('play', '<video> com MSE (visível');
+      if ((pm && pm.ok) || (pmv && pmv.ok)) path = 'player atual (MSE): já deve funcionar' + (pm && pm.ok ? '' : ' (só com vídeo visível)');
+      else if (realOk && sw && sw.ok) path = 'player nativo por URL + Service Worker entregando as peças P2P (sem MSE)';
+      else if (realOk) path = 'player nativo por URL funciona (sem P2P: falta Service Worker)';
       else if (pf && pf.ok) path = '<video> com arquivo funciona, MSE não: tocar só depois de baixar';
       else if (wcs && wcs.ok) path = 'WebCodecs por software + WebGL';
       else if (wb && wb.ok && gl && gl.ok !== false) path = 'decoder WASM (H.264 Baseline) + WebGL' + (ws && ws.ok ? ' com SIMD' : ' sem SIMD (mais lento)');
@@ -407,6 +489,23 @@
       step('tocando vídeo de teste (MSE)…');
       var r2 = await playTest(true, tiny && tiny.codec);
       play.push(item('<video> com MSE', r2.msg, r2.ok));
+      step('tocando vídeo de teste (MSE, vídeo visível 320×180)…');
+      var r3 = await playTest(true, tiny && tiny.codec, true);
+      play.push(item('<video> com MSE (visível 320×180)', r3.msg, r3.ok, 'descarta a hipótese de o MSE só falhar com vídeo minúsculo/invisível'));
+      // vídeos reais da biblioteca: o menor e o maior (normalmente resoluções diferentes)
+      var lib = ((P2P.app && P2P.app.contents) || []).filter(function (c) { return /\.(mp4|m4v|mov)$/i.test(c.name); })
+        .sort(function (a, b) { return a.size - b.size; });
+      var picks = lib.length ? [lib[0]] : [];
+      if (lib.length > 1) picks.push(lib[lib.length - 1]);
+      for (var pi = 0; pi < picks.length; pi++) {
+        step('tocando vídeo real por URL (' + (pi + 1) + '/' + picks.length + ')…');
+        play.push(await realUrlTest(picks[pi]));
+      }
+      if (!picks.length) play.push(item('Vídeo real por URL', 'biblioteca vazia: envie um MP4 pelo painel', null));
+      step('testando Service Worker…');
+      play.push(await swTest());
+      step('gravando no IndexedDB…');
+      play.push(await idbTest());
       step('decodificando por WebCodecs…');
       try { play.push(tiny ? await webcodecsDecode(tiny) : item('Decodificar por WebCodecs (software)', 'MP4 de teste não lido', false)); } catch (e) { play.push(item('Decodificar por WebCodecs (software)', 'erro: ' + e.message, false)); }
       step('decodificando AAC…');

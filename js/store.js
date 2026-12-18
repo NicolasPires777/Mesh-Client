@@ -103,6 +103,7 @@
         var tx = this.db.transaction('pieces', 'readwrite');
         tx.objectStore('pieces').put(ab, key);
         tx.onerror = function () { // quota estourada etc.: mantém só em memória
+          if (!self._idbWarned) { self._idbWarned = true; U.log('IndexedDB recusou gravar peça (' + (tx.error && tx.error.name) + '): cache só em memória', 'warn'); }
           self._evict(cfg.pieceSize * 8);
         };
       } catch (e) { /* ignore */ }

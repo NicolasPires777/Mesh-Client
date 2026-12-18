@@ -230,6 +230,7 @@
   Player.prototype._onReady = function (info) {
     var self = this, ms = this.ms, mp4 = this.mp4;
     this.ready = true;
+    this.readyAt = U.now();
     this.justReady = true;
     this.progressive = !info.isFragmented;
     if (info.duration && info.timescale) this.durationSec = info.duration / info.timescale;
@@ -480,6 +481,7 @@
         }
       }
       this._checkStuck(v);
+      this._checkMseNeverStarts(v);
       if (!this.started && v.paused && this.bufferAheadSec() > 0.5 && !this._autoplayTried) {
         this._autoplayTried = true;
         this._play();
@@ -512,12 +514,22 @@
     this._resync(at);
   };
 
+  /* MSE recebeu dados mas nenhum quadro sai em 8s: típico de TV em que o decoder usado pelo MSE
+     está com a programação da emissora (visto numa LG webOS com Ginga). O <video> com arquivo
+     funciona nesses aparelhos, então cai para o modo arquivo (P2P/HTTP continuam iguais). */
+  Player.prototype._checkMseNeverStarts = function (v) {
+    if (this.started || !this.readyAt || U.now() - this.readyAt < 8000 || v.readyState >= 3) return;
+    var hasData = this.sbs.some(function (s) { try { return s.sb.buffered.length > 0; } catch (e) { return false; } });
+    if (!hasData) return;
+    this._fallback('MSE recebeu dados mas não exibiu nenhum quadro em 8s (readyState ' + v.readyState + ')');
+  };
+
   /* ---------- modo arquivo (sem MSE / não-MP4) ---------- */
 
-  Player.prototype._initFile = function () {
+  Player.prototype._initFile = function (viaFallback) {
     var self = this;
-    U.log(window.MediaSource ? 'Formato sem reprodução progressiva: baixando antes de tocar' :
-      'MSE indisponível: baixando antes de tocar', 'warn');
+    U.log(viaFallback ? 'Modo arquivo: baixando (P2P/HTTP) e tocando ao terminar' :
+      window.MediaSource ? 'Formato sem reprodução progressiva: baixando antes de tocar' : 'MSE indisponível: baixando antes de tocar', 'warn');
     var check = function () {
       if (self.destroyed) return;
       if (self.st.have.complete()) { self.store.off('piece', check); self._playFile(); }
@@ -555,7 +567,7 @@
     this.started = false;
     if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
     this.video.removeAttribute('src');
-    setTimeout(function () { self._initFile(); self.emit('fallback'); }, 0);
+    setTimeout(function () { self._initFile(true); self.emit('fallback'); }, 0);
   };
 
   function guessType(name) {
