@@ -38,6 +38,7 @@ P2P.config = (function () {
     maxCacheMB: 1024,      // cache em IndexedDB (LRU por conteúdo)
     memCacheMB: 48,        // peças recentes em memória (servir peers e reprodução)
 
+    transparent: false,    // fundo transparente (vê o vídeo da emissora atrás do app); também tecla vermelha
     playback: '',          // '' = automático; 'mse' | 'sw' | 'file' força um modo de reprodução
     memOnlyCacheMB: 128,   // limite do cache quando o IndexedDB não grava (ex.: LG webOS: QuotaExceeded)
 

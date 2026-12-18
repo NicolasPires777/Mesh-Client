@@ -37,12 +37,14 @@
     peers.on('availability', this._onAvail);
     store.on('piece', this._onPiece);
     this._timer = setInterval(function () { self.tick(); }, 200);
+    if (P2P.swStream) P2P.swStream.own(content.id, true);
   }
   Scheduler.prototype = Object.create(U.Emitter.prototype);
 
   Scheduler.SRC = { NONE: SRC_NONE, CACHE: SRC_CACHE, P2P: SRC_P2P, HTTP: SRC_HTTP };
 
   Scheduler.prototype.stop = function () {
+    if (!this.stopped && P2P.swStream) P2P.swStream.own(this.content.id, false);
     this.stopped = true;
     clearInterval(this._timer);
     this.peers.off('availability', this._onAvail);

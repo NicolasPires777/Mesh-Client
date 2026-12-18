@@ -5,7 +5,31 @@
   'use strict';
   var U = P2P.util;
 
-  var S = { ready: false, supported: !!navigator.serviceWorker, jobs: {}, nextId: 1, bus: new U.Emitter(), store: null, served: 0 };
+  var S = { ready: false, supported: !!navigator.serviceWorker, jobs: {}, nextId: 1, bus: new U.Emitter(), store: null, served: 0,
+    owners: {},   // cid -> nº de schedulers cuidando do conteúdo (eles buscam as peças por P2P/HTTP)
+    direct: {} }; // "cid:i" -> busca HTTP direta em andamento (quando não há scheduler, ex.: teste de capacidades)
+
+  S.own = function (cid, on) { S.owners[cid] = Math.max(0, (S.owners[cid] || 0) + (on ? 1 : -1)); };
+
+  function contentOf(cid) {
+    var list = (P2P.app && P2P.app.contents) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === cid) return list[i];
+    return null;
+  }
+
+  /* Sem scheduler para este conteúdo: busca a peça direto na origem. */
+  function fetchDirect(cid, i) {
+    var key = cid + ':' + i, c = contentOf(cid), st = S.store.peek(cid);
+    if (S.direct[key] || !c || !st) return;
+    var start = i * st.pieceSize, len = S.store.pieceLength(st, i);
+    var url = P2P.config.originBase + c.url + (c.url.indexOf('?') >= 0 ? '&' : '?') + 'peer=' + encodeURIComponent((P2P.app && P2P.app.peerId) || '');
+    S.direct[key] = fetch(url, { headers: { Range: 'bytes=' + start + '-' + (start + len - 1) } }).then(function (r) {
+      if (r.status !== 206) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (ab) { S.store.put(cid, i, ab); }).catch(function (e) {
+      U.log('Stream: peça ' + i + ' direto da origem falhou: ' + e.message, 'warn');
+    }).then(function () { delete S.direct[key]; });
+  }
 
   S.init = function (store) {
     S.store = store;
@@ -78,12 +102,17 @@
     try {
       if (job.pos > job.end) { job.port.postMessage({ done: true }); S._close(job); return; }
       var st = S.store.peek(job.cid);
-      if (!st) { job.port.postMessage({ error: 'conteúdo desconhecido' }); S._close(job); return; }
+      if (!st) {
+        var c = contentOf(job.cid);
+        if (!c) { job.port.postMessage({ error: 'conteúdo desconhecido' }); S._close(job); return; }
+        st = S.store.state(c);
+      }
       var P = st.pieceSize, i = Math.floor(job.pos / P), ab = null;
       while (!job.closed) {
         if (S.store.has(job.cid, i)) { ab = await S.store.get(job.cid, i); if (ab) break; }
         job.waiting = i;
         S.bus.emit('waiting', job.cid, i);
+        if (!S.owners[job.cid]) fetchDirect(job.cid, i);
         await waitPiece(job.cid, i, 500);
       }
       if (job.closed || !ab) return;

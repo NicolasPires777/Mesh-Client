@@ -234,6 +234,69 @@
     });
   }
 
+  /* Toca uma URL/Blob num <video> visível (320×180) e mede se avança. */
+  function playUrlVisible(label, src, note, cleanup) {
+    return new Promise(function (resolve) {
+      var v = document.createElement('video'), done = false, t0 = null;
+      v.muted = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto';
+      v.style.cssText = VISIBLE_CSS;
+      document.body.appendChild(v);
+      var finish = function (ok, msg) {
+        if (done) return; done = true;
+        try { v.pause(); } catch (e) { /* ignore */ }
+        v.removeAttribute('src'); try { v.load(); } catch (e) { /* ignore */ }
+        if (v.parentNode) v.parentNode.removeChild(v);
+        if (cleanup) cleanup();
+        resolve(item(label, msg, ok, note));
+      };
+      v.addEventListener('error', function () { finish(false, 'erro do player (código ' + (v.error ? v.error.code : '?') + (v.error && v.error.message ? ': ' + v.error.message : '') + ')'); });
+      v.addEventListener('playing', function () { if (t0 === null) t0 = v.currentTime; });
+      setTimeout(function () {
+        var adv = t0 === null ? 0 : v.currentTime - t0;
+        if (adv >= 2) finish(true, 'tocou ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight + ' · ' : '') + 'avançou ' + adv.toFixed(1) + 's');
+        else finish(false, 'não tocou (readyState ' + v.readyState + ', networkState ' + v.networkState + ', ' + v.currentTime.toFixed(1) + 's)');
+      }, 8000);
+      v.src = src;
+      var p = v.play();
+      if (p && p.catch) p.catch(function (e) { if (!done && e.name !== 'AbortError') finish(false, 'play() recusado: ' + e.name); });
+    });
+  }
+
+  /* Player nativo pela URL do Service Worker (é o modo "sw" do player). */
+  function swUrlTest(content) {
+    if (!P2P.swStream || !P2P.swStream.ready) return Promise.resolve(item('Player nativo via Service Worker', 'Service Worker inativo', null));
+    var jobs0 = P2P.swStream.nextId;
+    return playUrlVisible('Player nativo via Service Worker', P2P.swStream.url(content, (P2P.app && P2P.app.peerId) || 'probe'),
+      'se falhar: o player do aparelho busca a URL por fora do navegador').then(function (it) {
+      var asked = P2P.swStream.nextId - jobs0;
+      it.v += ' · o player ' + (asked ? 'pediu ' + asked + ' faixa(s) ao Service Worker' : 'NÃO pediu bytes ao Service Worker');
+      return it;
+    });
+  }
+
+  /* Começo (6 MB) de um vídeo real num Blob: se tocar, dá para tocar em blocos montados das peças P2P. */
+  async function blobRealTest(content) {
+    var label = 'Blob com começo de vídeo real (6 MB)';
+    try {
+      var n = Math.min(content.size, 6 * 1024 * 1024);
+      var url = cfg.originBase + content.url + (content.url.indexOf('?') >= 0 ? '&' : '?') + 'peer=' + encodeURIComponent((P2P.app && P2P.app.peerId) || 'probe');
+      var r = await timeout(fetch(url, { headers: { Range: 'bytes=0-' + (n - 1) } }), 20000, 'download demorou');
+      var ab = await r.arrayBuffer();
+      // moov no fim: o começo do arquivo sozinho não toca (o teste não se aplica)
+      var dv = new DataView(ab), off = 0, order = [];
+      while (off + 8 <= ab.byteLength && order.length < 8) {
+        var sz = dv.getUint32(off), ty = String.fromCharCode(dv.getUint8(off + 4), dv.getUint8(off + 5), dv.getUint8(off + 6), dv.getUint8(off + 7));
+        order.push(ty);
+        if (sz === 1 && off + 16 <= ab.byteLength) sz = dv.getUint32(off + 8) * 4294967296 + dv.getUint32(off + 12);
+        if (sz < 8) break;
+        off += sz;
+      }
+      if (order.indexOf('moov') < 0) return item(label, 'não se aplica: moov fora dos primeiros 6 MB (' + order.join(',') + ')', null);
+      var bu = URL.createObjectURL(new Blob([ab], { type: 'video/mp4' }));
+      return await playUrlVisible(label, bu, 'blocos em Blob = alternativa ao MSE com P2P', function () { URL.revokeObjectURL(bu); });
+    } catch (e) { return item(label, 'erro: ' + e.message, false); }
+  }
+
   /* Vídeo de verdade da biblioteca, pela URL da origem, no player nativo (sem MSE):
      diz se o decoder aguenta a resolução real com a programação no ar e se decodifica a tempo. */
   function realUrlTest(content) {
@@ -448,9 +511,11 @@
       var path, real = rep.sections.filter(function (x) { return x.id === 'play'; })[0];
       var realOk = real && real.items.some(function (it) { return it.k.indexOf('Vídeo real por URL') === 0 && it.ok; });
       var sw = get('play', 'Registrar Service Worker'), pmv = get('play', '<video> com MSE (visível');
+      var swPlay = get('play', 'Player nativo via Service Worker'), blob = get('play', 'Blob com começo');
       if ((pm && pm.ok) || (pmv && pmv.ok)) path = 'player atual (MSE): já deve funcionar' + (pm && pm.ok ? '' : ' (só com vídeo visível)');
-      else if (realOk && sw && sw.ok) path = 'player nativo + Service Worker (modo "sw": o player cai nele sozinho quando o MSE não exibe quadros)';
-      else if (realOk) path = 'player nativo por URL funciona (sem P2P: falta Service Worker)';
+      else if (swPlay && swPlay.ok) path = 'player nativo + Service Worker (modo "sw": o player cai nele sozinho quando o MSE não exibe quadros)';
+      else if (blob && blob.ok) path = 'blocos em Blob montados das peças P2P (o player nativo toca Blob, mas não passa pelo Service Worker)';
+      else if (realOk) path = 'player nativo pela URL da origem (só HTTP: o aparelho não toca Blob nem passa pelo Service Worker)';
       else if (pf && pf.ok) path = '<video> com arquivo funciona, MSE não: tocar só depois de baixar';
       else if (wcs && wcs.ok) path = 'WebCodecs por software + WebGL';
       else if (wb && wb.ok && gl && gl.ok !== false) path = 'decoder WASM (H.264 Baseline) + WebGL' + (ws && ws.ok ? ' com SIMD' : ' sem SIMD (mais lento)');
@@ -498,6 +563,12 @@
         .sort(function (a, b) { return a.size - b.size; });
       var picks = lib.length ? [lib[0]] : [];
       if (lib.length > 1) picks.push(lib[lib.length - 1]);
+      if (picks.length) {
+        step('tocando pelo player nativo via Service Worker…');
+        play.push(await swUrlTest(picks[0]));
+        step('tocando Blob com começo de vídeo real…');
+        play.push(await blobRealTest(picks[0]));
+      }
       for (var pi = 0; pi < picks.length; pi++) {
         step('tocando vídeo real por URL (' + (pi + 1) + '/' + picks.length + ')…');
         play.push(await realUrlTest(picks[pi]));

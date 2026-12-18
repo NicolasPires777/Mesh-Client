@@ -29,21 +29,37 @@
     });
     app.current = name;
     if (name === 'home') {
-      app.nav.setRoot(app.home.el, function (a, f) { return app.home.onKey(a, f); });
+      app.nav.setRoot(app.home.el, withGlobalKeys(function (a, f) { return app.home.onKey(a, f); }));
       var target = app.home.focusCid && app.home.rail.querySelector('[data-cid="' + app.home.focusCid + '"]');
       app.nav.focus(target || app.home.rail.querySelector('.card') || document.getElementById('btn-diag'));
       app.home.refresh();
       loadContents();
     } else if (name === 'player') {
-      app.nav.setRoot(app.playerScreen.el, function (a, f) { return app.playerScreen.onKey(a, f); }, document.getElementById('p-play'));
+      app.nav.setRoot(app.playerScreen.el, withGlobalKeys(function (a, f) { return app.playerScreen.onKey(a, f); }), document.getElementById('p-play'));
       app.playerScreen.open(arg);
     } else if (name === 'diag') {
-      app.nav.setRoot(app.diag.el, function (a, f) { return app.diag.onKey(a, f); });
+      app.nav.setRoot(app.diag.el, withGlobalKeys(function (a, f) { return app.diag.onKey(a, f); }));
       app.diag.open();
     }
   };
 
   app.play = function (content) { app.show('player', content); };
+
+  /* Fundo transparente: deixa ver o plano de vídeo da emissora atrás do app (lembrado no aparelho). */
+  app.setTransparent = function (on) {
+    app.transparent = !!on;
+    document.documentElement.classList.toggle('transparent', app.transparent);
+    try { localStorage.setItem('mesh-transparent', app.transparent ? '1' : '0'); } catch (e) { /* ignore */ }
+    var b = document.getElementById('d-transp');
+    if (b) b.textContent = 'Fundo: ' + (app.transparent ? 'transparente' : 'opaco');
+  };
+  app.toggleTransparent = function () {
+    app.setTransparent(!app.transparent);
+    U.log('Fundo ' + (app.transparent ? 'transparente (vídeo da emissora visível atrás do app)' : 'opaco'));
+  };
+  function withGlobalKeys(fn) {
+    return function (a, f, e) { if (a === 'red') { app.toggleTransparent(); return true; } return fn(a, f, e); };
+  }
 
   var loading = false;
   function loadContents() {
@@ -89,6 +105,9 @@
     window.addEventListener('resize', fit);
     P2P.registerKeys();
 
+    var tLs = null;
+    try { tLs = localStorage.getItem('mesh-transparent'); } catch (e) { /* ignore */ }
+    app.setTransparent(/[?&]transparent=/.test(location.search) ? cfg.transparent : tLs === '1');
     app.nav = new P2P.Nav();
     document.addEventListener('keydown', function (e) { app.nav.onKey(e); }, true);
 

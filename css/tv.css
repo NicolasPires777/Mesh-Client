@@ -60,6 +60,11 @@ body { color: #eef3fb; font-family: "Inter", "Roboto", "Tiresias", "Helvetica Ne
 /* ---------- player ---------- */
 #player { background: #000; }
 #video { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; background: #000; }
+/* Fundo transparente: o plano de vídeo da emissora (atrás da página) aparece. Painéis continuam legíveis. */
+html.transparent, html.transparent body, html.transparent #stage, html.transparent #player, html.transparent #video { background: transparent !important; }
+html.transparent .keyhints { background: rgba(5,8,15,.7); padding: 6px 12px; border-radius: 8px; }
+.transp-badge { position: absolute; right: 16px; bottom: 12px; font-size: 13px; font-weight: 700; color: #07101e; background: #f5b84a; padding: 4px 10px; border-radius: 6px; display: none; z-index: 50; }
+html.transparent .transp-badge { display: block; }
 .loading { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(0,0,0,.35); }
 .spinner { width: 64px; height: 64px; border-radius: 50%; border: 6px solid rgba(255,255,255,.15); border-top-color: #2fd08f; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

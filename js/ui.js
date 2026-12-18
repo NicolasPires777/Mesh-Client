@@ -374,6 +374,7 @@
       app.home.refresh();
     };
     $('d-full').onok = function () { self.runFull(); };
+    $('d-transp').onok = function () { app.toggleTransparent(); };
     $('d-filter').onok = function () {
       self.logFilter = self.logFilter === 'all' ? 'warn' : 'all';
       self.renderLogAll();
