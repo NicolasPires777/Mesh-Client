@@ -88,14 +88,35 @@
       <div class="brand"><span class="logo"></span>Diagnóstico</div>
       <div class="status" id="d-status"></div>
     </header>
-    <div class="diag-grid">
-      <div class="panel"><h3>Este aparelho</h3><dl id="d-info"></dl></div>
-      <div class="panel"><h3>Peers conectados</h3><div id="d-peers" class="peerlist"></div></div>
-      <div class="panel wide"><h3>Atividade</h3><div id="d-log" class="logbox"></div></div>
+
+    <div class="tabs">
+      <div class="chip tab" data-focus id="dg-tab-sum" data-tab="sum">Resumo</div>
+      <div class="chip tab" data-focus id="dg-tab-caps" data-tab="caps">Capacidades da TV</div>
+      <div class="chip tab" data-focus id="dg-tab-log" data-tab="log">Log</div>
+      <div class="tabhint">◀ ▶ troca de aba · ▼ entra no conteúdo · ▲ ▼ rola</div>
     </div>
+
+    <div class="tabpane" id="dg-pane-sum">
+      <div class="diag-grid">
+        <div class="panel"><h3>Este aparelho</h3><dl id="d-info"></dl></div>
+        <div class="panel"><h3>Peers conectados</h3><div id="d-peers" class="peerlist"></div></div>
+        <div class="panel"><h3>Teclas recebidas do controle</h3><div id="d-keys" class="logbox"></div></div>
+        <div class="panel"><h3>Atividade recente</h3><div id="d-log" class="logbox"></div></div>
+      </div>
+    </div>
+    <div class="tabpane hidden" id="dg-pane-caps">
+      <div class="scrollbox" data-focus id="dg-caps"></div>
+    </div>
+    <div class="tabpane hidden" id="dg-pane-log">
+      <div class="scrollbox logbox" data-focus id="dg-logall"></div>
+    </div>
+
     <div class="diag-actions">
       <div class="chip big" data-focus id="d-back">Voltar</div>
-      <div class="chip big danger" data-focus id="d-clear">Limpar cache</div>
+      <div class="chip big danger" data-focus id="d-clear" data-for="sum">Limpar cache</div>
+      <div class="chip big" data-focus id="d-full" data-for="caps">Testar reprodução</div>
+      <div class="chip big" data-focus id="d-filter" data-for="log">Mostrando: tudo</div>
+      <div class="actnote" id="d-note"></div>
     </div>
   </section>
 
@@ -111,6 +132,8 @@
 <script src="js/scheduler.js"></script>
 <script src="js/player.js"></script>
 <script src="js/nav.js"></script>
+<script src="js/caps-media.js"></script>
+<script src="js/caps.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/app.js"></script>
 </body>

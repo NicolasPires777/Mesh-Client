@@ -363,6 +363,8 @@
   function Diag(app) {
     this.app = app;
     this.el = $('diag');
+    this.tab = 'sum';
+    this.logFilter = 'all';
     var self = this;
     $('d-back').onok = function () { app.show('home'); };
     $('d-clear').onok = function () {
@@ -371,16 +373,71 @@
       self.render();
       app.home.refresh();
     };
-    U.logBus.on('line', function () { if (app.current === 'diag') self.renderLog(); });
+    $('d-full').onok = function () { self.runFull(); };
+    $('d-filter').onok = function () {
+      self.logFilter = self.logFilter === 'all' ? 'warn' : 'all';
+      self.renderLogAll();
+    };
+    ['sum', 'caps', 'log'].forEach(function (t) {
+      $('dg-tab-' + t).onfocusnav = function () { self.setTab(t); };
+    });
+    U.logBus.on('line', function () {
+      if (app.current !== 'diag') return;
+      if (self.tab === 'sum') self.renderLog();
+      if (self.tab === 'log') self.renderLogAll();
+    });
+    P2P.caps.bus.on('report', function () { if (app.current === 'diag' && self.tab === 'caps') self.renderCaps(); });
+    app.nav.onKeyLogged = function () { if (app.current === 'diag' && self.tab === 'sum') self.renderKeys(); };
   }
 
   Diag.prototype.open = function () {
     var self = this;
+    this.setTab(this.tab);
     this.render();
-    this._t = setInterval(function () { self.render(); }, 1000);
-    this.app.nav.focus($('d-back'));
+    this._t = setInterval(function () { if (self.tab === 'sum') self.render(); }, 1000);
+    this.app.nav.focus($('dg-tab-' + this.tab));
   };
   Diag.prototype.close = function () { clearInterval(this._t); };
+
+  Diag.prototype.setTab = function (t) {
+    this.tab = t;
+    ['sum', 'caps', 'log'].forEach(function (x) {
+      $('dg-pane-' + x).classList.toggle('hidden', x !== t);
+      $('dg-tab-' + x).classList.toggle('active', x === t);
+    });
+    var acts = this.el.querySelectorAll('.diag-actions [data-for]');
+    for (var i = 0; i < acts.length; i++) acts[i].classList.toggle('hidden', acts[i].getAttribute('data-for') !== t);
+    $('d-note').textContent = '';
+    if (t === 'caps') {
+      if (!P2P.caps.last && !P2P.caps.running) P2P.caps.quick();
+      this.renderCaps();
+      if (P2P.caps.running) $('d-note').textContent = 'Testando…';
+    }
+    if (t === 'log') this.renderLogAll();
+    if (t === 'sum') this.render();
+  };
+
+  /* ▲ ▼ rolam a caixa em foco; no topo/fundo, a navegação normal leva às abas/botões. */
+  Diag.prototype.onKey = function (action, focused) {
+    if (action === 'back') { this.app.show('home'); return true; }
+    if (focused && focused.classList.contains('scrollbox') && (action === 'up' || action === 'down')) {
+      var step = 120, before = focused.scrollTop;
+      focused.scrollTop += action === 'down' ? step : -step;
+      return focused.scrollTop !== before; // não rolou = chegou na borda: deixa a navegação agir
+    }
+    if (action === 'blue') { this.app.nav.focus($('dg-tab-caps')); return true; }
+    return false;
+  };
+
+  Diag.prototype.runFull = function () {
+    var self = this;
+    if (P2P.caps.running) return;
+    $('d-note').textContent = 'Testando… (alguns segundos)';
+    P2P.caps.full(function (s) { if (self.tab === 'caps') $('d-note').textContent = 'Testando: ' + s; }).then(function () {
+      $('d-note').textContent = 'Teste completo concluído e enviado ao Coordinator';
+      self.renderCaps();
+    }).catch(function (e) { $('d-note').textContent = 'Erro no teste: ' + e.message; });
+  };
 
   Diag.prototype.render = function () {
     var app = this.app, store = app.store;
@@ -398,17 +455,50 @@
     $('d-info').innerHTML = rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + U.esc(r[1]) + '</dd>'; }).join('');
     $('d-status').innerHTML = '<span class="dot ' + (app.sig.connected ? 'ok' : 'err') + '"></span> ' + Object.keys(app.sig.peers).length + ' peers na rede';
     var peers = app.peers.openPeers();
-    $('d-peers').innerHTML = peers.length ? peers.slice(0, 8).map(function (p) {
+    $('d-peers').innerHTML = peers.length ? peers.slice(0, 7).map(function (p) {
       return p.id.slice(0, 8) + '  <span class="muted">↓ ' + U.fmtBytes(p.stats.down) + '  ↑ ' + U.fmtBytes(p.stats.up) +
         (p.stats.rate ? '  ' + U.fmtBytes(p.stats.rate) + '/s' : '') + '</span>';
     }).join('<br>') : '<span class="muted">Nenhuma conexão WebRTC aberta. Conexões abrem quando outro aparelho tem o vídeo que você assiste (ou vice-versa).</span>';
+    this.renderKeys();
     this.renderLog();
   };
 
+  Diag.prototype.renderKeys = function () {
+    var keys = this.app.nav.lastKeys;
+    $('d-keys').innerHTML = keys.length ? keys.slice(0, 8).map(function (k) {
+      return '<div>' + k.t + '  keyCode ' + k.keyCode + '  key "' + U.esc(k.key) + '"  → ' + U.esc(k.action) + '</div>';
+    }).join('') : '<div class="muted">Aperte teclas do controle para ver o keyCode de cada uma.</div>';
+  };
+
   Diag.prototype.renderLog = function () {
-    $('d-log').innerHTML = U.logLines.slice(0, 6).map(function (l) {
+    $('d-log').innerHTML = U.logLines.slice(0, 8).map(function (l) {
       return '<div class="' + l.level + '">' + l.t + '  ' + U.esc(l.msg) + '</div>';
     }).join('');
+  };
+
+  Diag.prototype.renderLogAll = function () {
+    var f = this.logFilter;
+    var lines = U.logLines.filter(function (l) { return f === 'all' || l.level === 'warn' || l.level === 'error'; });
+    $('d-filter').textContent = f === 'all' ? 'Mostrando: tudo' : 'Mostrando: avisos e erros';
+    $('dg-logall').innerHTML = lines.length ? lines.map(function (l) {
+      return '<div class="' + l.level + '">' + l.t + '  ' + U.esc(l.msg) + '</div>';
+    }).join('') : '<div class="muted">Nada por aqui.</div>';
+  };
+
+  Diag.prototype.renderCaps = function () {
+    var rep = P2P.caps.last, box = $('dg-caps');
+    if (!rep) { box.innerHTML = '<div class="muted">Testando…</div>'; return; }
+    var top = box.scrollTop;
+    box.innerHTML = '<div class="muted" style="margin-bottom:10px">' + (rep.full ? 'Teste completo' : 'Teste rápido (sem tocar vídeo)') + ' · ' +
+      U.esc(new Date(rep.at).toTimeString().slice(0, 8)) + (rep.full ? '' : ' · use "Testar reprodução" para o teste com vídeo, GPU, áudio e rede') + '</div>' +
+      rep.sections.map(function (sec) {
+        return '<div class="caps-sec' + (sec.id === 'summary' ? ' caps-summary' : '') + '"><h4>' + U.esc(sec.title) + '</h4>' + sec.items.map(function (it) {
+          var ic = it.ok === true ? '<span class="ic ok">✓</span>' : it.ok === false ? '<span class="ic no">✗</span>' : '<span class="ic inf">·</span>';
+          return '<div class="caps-row">' + ic + '<span class="k">' + U.esc(it.k) + '</span><span class="v">' + U.esc(it.v) +
+            (it.note ? '<small>' + U.esc(it.note) + '</small>' : '') + '</span></div>';
+        }).join('') + '</div>';
+      }).join('');
+    box.scrollTop = top;
   };
 
   P2P.Home = Home;

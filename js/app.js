@@ -38,10 +38,7 @@
       app.nav.setRoot(app.playerScreen.el, function (a, f) { return app.playerScreen.onKey(a, f); }, document.getElementById('p-play'));
       app.playerScreen.open(arg);
     } else if (name === 'diag') {
-      app.nav.setRoot(app.diag.el, function (a) {
-        if (a === 'back') { app.show('home'); return true; }
-        return false;
-      });
+      app.nav.setRoot(app.diag.el, function (a, f) { return app.diag.onKey(a, f); });
       app.diag.open();
     }
   };
@@ -104,7 +101,20 @@
     var announce = function () { app.sig.announce(app.store.inventory()); };
     var annT = null;
     app.store.on('inventory', function () { clearTimeout(annT); annT = setTimeout(announce, 300); });
-    app.sig.on('open', function () { announce(); loadContents(); updateStatus(); });
+    app.sig.on('open', function () {
+      announce(); loadContents(); updateStatus();
+      if (P2P.caps.last) app.sig.reportCaps(P2P.caps.last);
+    });
+    // capacidades: teste rápido na inicialização; completo sob demanda (tela ou painel)
+    P2P.caps.bus.on('report', function (r) { app.sig.reportCaps(r); });
+    app.sig.on('cmd', function (cmd) {
+      U.log('Comando do painel: ' + cmd);
+      if (cmd === 'caps-full') P2P.caps.full();
+      if (cmd === 'caps-quick') P2P.caps.quick();
+      if (cmd === 'reload') location.reload();
+    });
+    setTimeout(function () { P2P.caps.quick(); }, 1500);
+    U.log('Navegador: ' + navigator.userAgent);
     app.sig.on('close', updateStatus);
     app.sig.on('peers', function () {
       updateStatus();

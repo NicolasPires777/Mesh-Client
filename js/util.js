@@ -97,6 +97,26 @@
     logBus.emit('line', line);
   }
 
+  /* Erros de JavaScript e console.error/warn também vão para o log (na TV não há console). */
+  window.addEventListener('error', function (e) {
+    log('Erro JS: ' + (e.message || e) + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : ''), 'error');
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    log('Promise rejeitada: ' + (r && r.message ? r.message : r), 'error');
+  });
+  ['error', 'warn'].forEach(function (lv) {
+    var orig = console[lv];
+    if (!orig) return;
+    console[lv] = function () {
+      try {
+        var msg = Array.prototype.map.call(arguments, function (a) { return a && a.message ? a.message : (typeof a === 'object' ? JSON.stringify(a) : String(a)); }).join(' ');
+        log('console.' + lv + ': ' + msg.slice(0, 400), lv === 'error' ? 'error' : 'warn');
+      } catch (err) { /* ignore */ }
+      return orig.apply(console, arguments);
+    };
+  });
+
   P2P.util = {
     Emitter: Emitter, randomId: randomId, fmtBytes: fmtBytes, fmtTime: fmtTime, esc: esc,
     Bitfield: Bitfield, bytesToB64: bytesToB64, b64ToBytes: b64ToBytes, sleep: sleep, now: now,

@@ -35,6 +35,7 @@
     this.root = null;
     this.focused = null;
     this.handler = null; // function(action, focusedEl) -> true se tratou
+    this.lastKeys = [];  // últimas teclas recebidas (diagnóstico do controle remoto)
   }
 
   Nav.prototype.setRoot = function (root, handler, initial) {
@@ -102,6 +103,9 @@
 
   Nav.prototype.onKey = function (e) {
     var action = actionOf(e);
+    this.lastKeys.unshift({ t: new Date().toTimeString().slice(0, 8), keyCode: e.keyCode, key: e.key || '', code: e.code || '', action: action || '(sem ação)' });
+    if (this.lastKeys.length > 12) this.lastKeys.length = 12;
+    if (this.onKeyLogged) this.onKeyLogged();
     if (!action) return;
     // não deixa Backspace/setas navegarem o histórico nem rolarem a página
     e.preventDefault();

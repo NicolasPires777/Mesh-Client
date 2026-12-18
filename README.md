@@ -32,6 +32,18 @@ Só setas, OK e voltar. Início: ◀ ▶ escolhe, ▲ Diagnóstico, OK assiste. 
 ▲ ▼ entre barra de tempo e botões, VOLTAR sai. Tecla azul: estatísticas / diagnóstico.
 Teclas de voltar aceitas: 8, 27, 461, 10009, 166 (ajuste em `js/nav.js` se o middleware usar outra).
 
+## Diagnóstico (tecla azul, ou ▲ no início)
+
+- **Resumo:** estado do aparelho, peers conectados, últimas teclas do controle (keyCode/key de cada uma) e atividade recente.
+- **Capacidades da TV:** o que o navegador/middleware tem e não tem. O teste rápido roda sozinho na abertura
+  (MSE e codecs, WebCodecs, WebAssembly/SIMD, WebGL, Web Audio, WebRTC...). "Testar reprodução" roda o completo:
+  toca um vídeo minúsculo com a programação no ar (arquivo e MSE), decodifica por WebCodecs, decodifica AAC,
+  mede o envio de quadros YUV ao WebGL (360p e 720p), mede a CPU e lista os candidatos ICE. No fim aparece o
+  "caminho recomendado" de reprodução para aquela TV.
+- **Log:** todas as linhas (com erros de JavaScript e console.error/warn capturados), com filtro de avisos/erros.
+
+Log e capacidades também vão para o painel do Coordinator, onde dá para ler de longe e pedir o teste completo.
+
 ## Como funciona
 
 - `js/scheduler.js`: decide peça a peça entre P2P e HTTP pelo prazo de cada peça (P2P se há folga e um peer com ela;

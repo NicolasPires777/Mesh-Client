@@ -12,6 +12,18 @@
     this._retry = 0;
     this._closedByUser = false;
     this._transfer = {}; // "contentId|destino" -> bytes servidos ainda não reportados
+    // log remoto: linhas acumulam (inclusive desconectado) e vão ao Coordinator a cada 2s
+    this._logQueue = U.logLines.slice().reverse();
+    var self = this;
+    U.logBus.on('line', function (l) {
+      self._logQueue.push(l);
+      if (self._logQueue.length > 300) self._logQueue.splice(0, self._logQueue.length - 300);
+    });
+    setInterval(function () {
+      if (!self.connected || !self._logQueue.length) return;
+      var lines = self._logQueue.splice(0, 100);
+      if (!self.send({ type: 'log', lines: lines })) self._logQueue = lines.concat(self._logQueue);
+    }, 2000);
   }
   Signaling.prototype = Object.create(U.Emitter.prototype);
 
@@ -42,6 +54,8 @@
         self.emit('peers', map);
       } else if (m.type === 'signal') {
         self.emit('signal', m.from, m.signal);
+      } else if (m.type === 'cmd') {
+        self.emit('cmd', m.cmd);
       }
     };
     ws.onclose = function () {
@@ -87,6 +101,11 @@
         self.send({ type: 'transfer', transport: 'P2P', direction: 'client_to_peer', contentId: parts[0], to: parts[1], bytes: t[k] });
       });
     }, 1000);
+  };
+
+  /* Relatório de capacidades da TV para o painel. */
+  Signaling.prototype.reportCaps = function (report) {
+    this.send({ type: 'caps', report: report });
   };
 
   /* Estado do aparelho para o painel (o que assiste, buffer, origem dos dados, peers abertos). */
