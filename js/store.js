@@ -102,9 +102,11 @@
       try {
         var tx = this.db.transaction('pieces', 'readwrite');
         tx.objectStore('pieces').put(ab, key);
-        tx.onerror = function () { // quota estourada etc.: mantém só em memória
-          if (!self._idbWarned) { self._idbWarned = true; U.log('IndexedDB recusou gravar peça (' + (tx.error && tx.error.name) + '): cache só em memória', 'warn'); }
-          self._evict(cfg.pieceSize * 8);
+        tx.onerror = function () {
+          // quota estourada (a LG webOS recusa tudo): passa a ser cache só em memória
+          if (!self._idbWarned) { self._idbWarned = true; U.log('IndexedDB recusou gravar peça (' + (tx.error && tx.error.name) + '): cache só em memória, até ' + cfg.memOnlyCacheMB + ' MB', 'warn'); }
+          if (tx.error && tx.error.name === 'QuotaExceededError') self.db = null;
+          else self._evict(cfg.pieceSize * 8);
         };
       } catch (e) { /* ignore */ }
     }
@@ -118,7 +120,7 @@
     this.memBytes += ab.byteLength;
     var limit = cfg.memCacheMB * 1024 * 1024;
     // sem IndexedDB, a memória é o único cache: segura o conteúdo atual inteiro até o limite do cache
-    if (!this.db) limit = Math.max(limit, cfg.maxCacheMB * 1024 * 1024 / 4);
+    if (!this.db) limit = Math.max(limit, cfg.memOnlyCacheMB * 1024 * 1024);
     var it = this.mem.keys();
     while (this.memBytes > limit) {
       var k = it.next().value;

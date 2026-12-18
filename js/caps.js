@@ -262,8 +262,9 @@
           return finish(false, 'não tocou (readyState ' + v.readyState + ', networkState ' + v.networkState + ', ' + v.currentTime.toFixed(1) + 's)');
         }
         var secs = (U.now() - q0.t) / 1000, q1 = quality(), adv = v.currentTime - q0.ct, msg = v.videoWidth + '×' + v.videoHeight + ' · avançou ' + adv.toFixed(1) + 's em ' + secs.toFixed(1) + 's';
-        if (q1 && q0.q) msg += ' · ' + Math.round((q1.total - q0.q.total) / secs) + ' quadros/s decodificados, ' + (q1.dropped - q0.q.dropped) + ' perdidos';
-        finish(adv / secs > 0.85, msg);
+        if (q1 && q0.q && q1.total > q0.q.total) msg += ' · ' + Math.round((q1.total - q0.q.total) / secs) + ' quadros/s decodificados, ' + (q1.dropped - q0.q.dropped) + ' perdidos';
+        else msg += ' · contador de quadros indisponível (vídeo desenhado pelo hardware)';
+        finish(adv >= 3 && adv / secs > 0.6, msg);
       }, 9000);
       v.src = cfg.originBase + content.url + (content.url.indexOf('?') >= 0 ? '&' : '?') + 'peer=' + encodeURIComponent((P2P.app && P2P.app.peerId) || 'probe');
       var p = v.play();
@@ -448,7 +449,7 @@
       var realOk = real && real.items.some(function (it) { return it.k.indexOf('Vídeo real por URL') === 0 && it.ok; });
       var sw = get('play', 'Registrar Service Worker'), pmv = get('play', '<video> com MSE (visível');
       if ((pm && pm.ok) || (pmv && pmv.ok)) path = 'player atual (MSE): já deve funcionar' + (pm && pm.ok ? '' : ' (só com vídeo visível)');
-      else if (realOk && sw && sw.ok) path = 'player nativo por URL + Service Worker entregando as peças P2P (sem MSE)';
+      else if (realOk && sw && sw.ok) path = 'player nativo + Service Worker (modo "sw": o player cai nele sozinho quando o MSE não exibe quadros)';
       else if (realOk) path = 'player nativo por URL funciona (sem P2P: falta Service Worker)';
       else if (pf && pf.ok) path = '<video> com arquivo funciona, MSE não: tocar só depois de baixar';
       else if (wcs && wcs.ok) path = 'WebCodecs por software + WebGL';

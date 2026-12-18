@@ -335,7 +335,7 @@
         ['Peças', st.have.count + ' / ' + st.n + ' (' + Math.round(cfg.pieceSize / 1024) + ' KB)'],
         ['Travamentos', String(s.stalls)],
         ['Peer atrasou → HTTP', String(s.p2pTimeouts)],
-        ['Motor', pl.mode === 'mse' ? 'MSE progressivo' : 'Arquivo inteiro']
+        ['Motor', pl.mode === 'mse' ? 'MSE progressivo' : pl.mode === 'sw' ? 'Player nativo + Service Worker' : 'Arquivo inteiro']
       ];
       $('s-list').innerHTML = rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + U.esc(r[1]) + '</dd>'; }).join('');
     }
@@ -450,7 +450,8 @@
       ['Cache', U.fmtBytes(store.totalBytes()) + ' de ' + cfg.maxCacheMB + ' MB' + (store.db ? '' : ' (memória)')],
       ['Conteúdos no cache', String(store.inventory().length)],
       ['Enviado a peers', U.fmtBytes(app.peers.totalUp)],
-      ['Falhas de conexão P2P', String(app.peers.rtcFails)]
+      ['Falhas de conexão P2P', String(app.peers.rtcFails)],
+      ['Reprodução', 'modo lembrado: ' + P2P.Player.rememberedMode() + ' · Service Worker ' + (P2P.swStream.ready ? 'ativo' : 'inativo')]
     ];
     $('d-info').innerHTML = rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + U.esc(r[1]) + '</dd>'; }).join('');
     $('d-status').innerHTML = '<span class="dot ' + (app.sig.connected ? 'ok' : 'err') + '"></span> ' + Object.keys(app.sig.peers).length + ' peers na rede';

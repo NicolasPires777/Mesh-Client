@@ -95,6 +95,7 @@
     app.store = new P2P.PieceStore();
     await app.store.open();
 
+    P2P.swStream.init(app.store); // Service Worker de streaming (modo de reprodução para TVs sem MSE)
     app.sig = new P2P.Signaling(app.peerId);
     app.peers = new P2P.PeerManager(app.peerId, app.store, app.sig);
 

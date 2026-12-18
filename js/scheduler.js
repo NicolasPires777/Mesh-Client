@@ -79,7 +79,7 @@
     var base = started ? pl.bufferAheadSec() : cfg.startupGraceSec;
     var bias = t < this.httpBiasUntil;
     var connecting = !started && t < this.connectGraceUntil;
-    this._playByte = (started && pl.mode === 'mse' && pl.playheadByte) ? pl.playheadByte() : -1;
+    this._playByte = (started && (pl.mode === 'mse' || pl.mode === 'sw') && pl.playheadByte) ? pl.playheadByte() : -1;
     // MP4 progressivo com moov lido: prazo exato de cada peça pelo índice de amostras
     var dl = pl.pieceDeadlines ? pl.pieceDeadlines(cfg.lookaheadSec) : null;
     var self = this;

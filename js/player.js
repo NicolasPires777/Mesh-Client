@@ -21,7 +21,7 @@
     this.st = store.state(content);
     this.P = this.st.pieceSize;
     this.size = content.size;
-    this.mode = (window.MediaSource && window.MP4Box && MP4_EXT.test(content.name)) ? 'mse' : 'file';
+    this.mode = chooseMode(content);
     this.wantPos = 0;
     this.ready = false;
     this.started = false;
@@ -52,13 +52,14 @@
         self._setState('buffering');
         self.emit('stall');
       },
-      seeking: function () { self._onSeeking(); },
+      seeking: function () { if (self.mode === 'sw') self.emit('seek'); else self._onSeeking(); },
       ended: function () { self._setState('ended'); },
       timeupdate: function () { self.pump(); },
       error: function () {
         var e = self.video.error;
         if (self.destroyed) return;
         if (self.mode === 'mse') self._fallback('erro no decoder (' + (e ? e.code : '?') + ')');
+        else if (self.mode === 'sw') self._fallbackFromSw('erro no player nativo (código ' + (e ? e.code : '?') + ')');
         else if (self.objectUrl) self._setState('error', 'Não foi possível reproduzir este arquivo neste aparelho.');
       }
     };
@@ -66,8 +67,32 @@
     this._watch = setInterval(function () { self._watchdog(); }, 500);
 
     if (this.mode === 'mse') this._initMse();
+    else if (this.mode === 'sw') this._initSw();
     else this._initFile();
   }
+
+  /* Modo de reprodução:
+     mse  — MSE + mp4box (padrão; PCs e TVs com MSE funcionando)
+     sw   — player nativo em tela cheia + Service Worker entregando as peças (TVs em que o MSE não toca)
+     file — baixa tudo e toca do Blob (último recurso)
+     O modo que funcionou numa TV fica lembrado (localStorage) para não esperar o fallback de novo.
+     ?playback=mse|sw|file força um modo. */
+  var LS_KEY = 'mesh-playback';
+  function lsGet() { try { return localStorage.getItem(LS_KEY) || ''; } catch (e) { return ''; } }
+  function lsSet(v) { try { if (v) localStorage.setItem(LS_KEY, v); else localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ } }
+  function chooseMode(content) {
+    var forced = String(cfg.playback || '').toLowerCase();
+    if (forced === 'mse' || forced === 'auto') lsSet('');
+    var pref = forced || lsGet() || 'auto';
+    var swOk = !!(P2P.swStream && P2P.swStream.ready);
+    var mseOk = !!(window.MediaSource && window.MP4Box && MP4_EXT.test(content.name));
+    if (pref === 'file') return 'file';
+    if (pref === 'sw' && swOk) return 'sw';
+    if (mseOk && pref !== 'sw') return 'mse';
+    if (swOk) return 'sw';
+    return 'file';
+  }
+  Player.rememberedMode = function () { return lsGet() || 'automático'; };
   Player.prototype = Object.create(U.Emitter.prototype);
 
   Player.prototype._setState = function (s, msg) {
@@ -80,6 +105,12 @@
 
   Player.prototype.needIdx = function () {
     if (this.mode === 'file') return -1;
+    if (this.mode === 'sw') {
+      var nd = P2P.swStream.need(this.content.id);
+      if (nd.waiting >= 0) return nd.waiting;
+      if (nd.frontier >= 0) return nd.frontier;
+      return this.duration() > 0 ? Math.floor(this.playheadByte() / this.P) : -1;
+    }
     if (this.ready && this.progressive && this.mp4) {
       var ns = this._nextSample();
       if (!ns) return this.st.n;
@@ -207,6 +238,40 @@
     if (this.mp4) try { this.mp4.stop(); } catch (e) { /* ignore */ }
     this.mp4 = null;
     this.sbs = [];
+    if (this._onJob) P2P.swStream.bus.off('job', this._onJob);
+    clearTimeout(this._swCheck);
+  };
+
+  /* ---------- modo player nativo + Service Worker ---------- */
+
+  Player.prototype._initSw = function () {
+    var self = this, v = this.video, at = this.resumeAt;
+    U.log('Reprodução pelo player nativo + Service Worker (tela cheia, P2P)');
+    this._swJobs = 0;
+    this._onJob = function (job) { if (job.cid === self.content.id) self._swJobs++; };
+    P2P.swStream.bus.on('job', this._onJob);
+    if (at) v.addEventListener('loadedmetadata', function once() { v.removeEventListener('loadedmetadata', once); v.currentTime = at; });
+    v.src = P2P.swStream.url(this.content, P2P.app && P2P.app.peerId);
+    this._play();
+    // se o player nativo não buscar os bytes pelo SW (ex.: o middleware baixa por fora), não há como entregar as peças
+    this._swCheck = setTimeout(function () {
+      if (!self.destroyed && self.mode === 'sw' && !self._swJobs) self._fallbackFromSw('o player nativo não pediu os bytes ao Service Worker');
+    }, 7000);
+  };
+
+  Player.prototype._fallbackFromSw = function (why) {
+    if (this.mode !== 'sw' || this.destroyed) return;
+    U.log('Player nativo + Service Worker falhou (' + why + '): modo arquivo', 'warn');
+    lsSet('');
+    var self = this, at = this.video.currentTime || 0;
+    if (this._onJob) P2P.swStream.bus.off('job', this._onJob);
+    clearTimeout(this._swCheck);
+    this.mode = 'file';
+    this.started = false;
+    this.resumeAt = at;
+    this.video.removeAttribute('src');
+    try { this.video.load(); } catch (e) { /* ignore */ }
+    setTimeout(function () { self._initFile(true); self.emit('fallback'); }, 0);
   };
 
   /* ---------- modo MSE ---------- */
@@ -518,7 +583,7 @@
      está com a programação da emissora (visto numa LG webOS com Ginga). O <video> com arquivo
      funciona nesses aparelhos, então cai para o modo arquivo (P2P/HTTP continuam iguais). */
   Player.prototype._checkMseNeverStarts = function (v) {
-    if (this.started || !this.readyAt || U.now() - this.readyAt < 8000 || v.readyState >= 3) return;
+    if (this.mode !== 'mse' || this.started || !this.readyAt || U.now() - this.readyAt < 8000 || v.readyState >= 3) return;
     var hasData = this.sbs.some(function (s) { try { return s.sb.buffered.length > 0; } catch (e) { return false; } });
     if (!hasData) return;
     this._fallback('MSE recebeu dados mas não exibiu nenhum quadro em 8s (readyState ' + v.readyState + ')');
@@ -557,17 +622,21 @@
   Player.prototype._fallback = function (why, resumeAt) {
     if (this.mode !== 'mse' || this.destroyed) return;
     this.resumeAt = resumeAt || 0;
-    U.log('Reprodução progressiva indisponível (' + why + '): modo arquivo', 'warn');
+    var toSw = !!(P2P.swStream && P2P.swStream.ready);
+    U.log('MSE indisponível (' + why + '): ' + (toSw ? 'passando para o player nativo + Service Worker' : 'modo arquivo'), 'warn');
     var self = this;
     if (this.mp4) try { this.mp4.stop(); } catch (e) { /* ignore */ }
     this.mp4 = null;
     this.sbs = [];
-    this.mode = 'file';
+    this.mode = toSw ? 'sw' : 'file';
     this.ready = false;
     this.started = false;
+    this.readyAt = 0;
     if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
     this.video.removeAttribute('src');
-    setTimeout(function () { self._initFile(true); self.emit('fallback'); }, 0);
+    try { this.video.load(); } catch (e) { /* ignore */ }
+    if (toSw) lsSet('sw'); // nesta TV o MSE não toca: lembra para os próximos vídeos
+    setTimeout(function () { if (toSw) self._initSw(); else self._initFile(true); self.emit('fallback'); }, 0);
   };
 
   function guessType(name) {

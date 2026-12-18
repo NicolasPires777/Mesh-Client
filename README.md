@@ -52,8 +52,16 @@ Log e capacidades também vão para o painel do Coordinator, onde dá para ler d
   HTTP se urgente, se ninguém tem, se o peer estourou o prazo ou após um travamento).
 - `js/player.js`: mp4box.js reempacota o MP4 para MSE seguindo o índice de amostras de cada faixa
   (funciona com moov no início/fim, fragmentado, e áudio/vídeo em blocos separados). Recupera sozinho travamentos internos.
-  Se o MSE recebe dados mas não exibe nenhum quadro em 8s (visto numa LG webOS com a programação no ar), cai para o
-  modo arquivo: baixa por P2P/HTTP e toca do Blob ao terminar.
+  Três modos de reprodução, com fallback automático:
+  - `mse` (padrão): MSE + mp4box.
+  - `sw`: player nativo em tela cheia com `<video src="stream/<id>/...">`; o `sw.js` (Service Worker) intercepta os
+    pedidos com Range e responde com as peças que a página entrega (P2P, cache ou HTTP), uma por vez e no ritmo do player
+    (`js/swstream.js`). Usado quando o MSE recebe dados mas não exibe nenhum quadro em 8s, como numa LG webOS com a
+    programação no ar. O modo que funcionou fica lembrado no aparelho.
+  - `file`: baixa tudo e toca do Blob (último recurso).
+  `?playback=mse|sw|file` força um modo (`mse` também apaga o modo lembrado).
+- `js/store.js`: se o IndexedDB recusar gravar (QuotaExceeded, caso da LG), o cache passa a ser só em memória
+  (`memOnlyCacheMB`, 128 MB).
 - `js/peers.js`: malha WebRTC (DataChannel), bitfield/have, upload das peças do cache. Falhas de conexão aparecem
   no Diagnóstico com os tipos de candidato ICE de cada lado.
 - `js/store.js`: cache em IndexedDB (LRU, 1 GB) + memória.
